@@ -8,6 +8,95 @@ import { oracleGe } from './data/oracleGe'
 
 const BASE = import.meta.env.BASE_URL
 
+// ── Système sonore (Web Audio API) ───────────────────────────────────────────
+
+let _ctx = null
+function audioCtx() {
+  if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)()
+  if (_ctx.state === 'suspended') _ctx.resume()
+  return _ctx
+}
+
+// Son de mélange de cartes (cascade de petits clics)
+function playShuffle() {
+  try {
+    const ctx = audioCtx()
+    for (let i = 0; i < 10; i++) {
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 0.03, ctx.sampleRate)
+      const data = buf.getChannelData(0)
+      for (let j = 0; j < data.length; j++) data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (data.length * 0.3))
+      const src = ctx.createBufferSource()
+      const gain = ctx.createGain()
+      src.buffer = buf
+      src.connect(gain); gain.connect(ctx.destination)
+      gain.gain.value = 0.18
+      src.start(ctx.currentTime + i * 0.045)
+    }
+  } catch (e) {}
+}
+
+// Son de révélation (cloche douce)
+function playReveal() {
+  try {
+    const ctx = audioCtx()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.connect(gain); gain.connect(ctx.destination)
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(528, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.8)
+    gain.gain.setValueAtTime(0, ctx.currentTime)
+    gain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.08)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.4)
+    osc.start(); osc.stop(ctx.currentTime + 1.4)
+  } catch (e) {}
+}
+
+// Musique ambiante (bol tibétain / vibration)
+let _ambNodes = []
+let _ambGain  = null
+let _ambOn    = false
+
+function startAmbient() {
+  if (_ambOn) return
+  try {
+    const ctx = audioCtx()
+    _ambGain = ctx.createGain()
+    _ambGain.gain.setValueAtTime(0, ctx.currentTime)
+    _ambGain.gain.linearRampToValueAtTime(0.07, ctx.currentTime + 3)
+    _ambGain.connect(ctx.destination)
+
+    [[110, 0.4], [220, 0.18], [330, 0.09], [440, 0.05], [165, 0.12]].forEach(([freq, vol], i) => {
+      const osc  = ctx.createOscillator()
+      const g    = ctx.createGain()
+      const lfo  = ctx.createOscillator()
+      const lfoG = ctx.createGain()
+      osc.type = 'sine'; osc.frequency.value = freq
+      lfo.frequency.value = 0.15 + i * 0.07
+      lfoG.gain.value = freq * 0.003
+      lfo.connect(lfoG); lfoG.connect(osc.frequency)
+      g.gain.value = vol
+      osc.connect(g); g.connect(_ambGain)
+      osc.start(); lfo.start()
+      _ambNodes.push(osc, lfo)
+    })
+    _ambOn = true
+  } catch (e) {}
+}
+
+function stopAmbient() {
+  if (!_ambOn) return
+  try {
+    const ctx = audioCtx()
+    _ambGain.gain.linearRampToValueAtTime(0, ctx.currentTime + 2.5)
+    setTimeout(() => {
+      _ambNodes.forEach(n => { try { n.stop() } catch (e) {} })
+      _ambNodes = []
+      _ambOn = false
+    }, 2600)
+  } catch (e) {}
+}
+
 function imgUrl(path) {
   if (!path) return null
   if (path.startsWith('http')) return path
@@ -526,6 +615,24 @@ function SpreadView({ spread, onCardClick }) {
 
 // ── App ───────────────────────────────────────────────────────────────────────
 
+function MusicBtn({ on, toggle }) {
+  return (
+    <button onClick={toggle} title={on ? 'Couper la musique' : 'Activer la musique ambiante'}
+      style={{
+        position: 'fixed', bottom: '1.2rem', right: '1.2rem', zIndex: 300,
+        width: '44px', height: '44px', borderRadius: '50%',
+        background: on ? '#2a1060' : '#13092a',
+        border: `2px solid ${on ? C.gold : C.border}`,
+        color: on ? C.gold : C.dim,
+        fontSize: '1.2rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        boxShadow: on ? `0 0 12px ${C.gold}44` : 'none',
+        transition: 'all 0.3s',
+      }}>
+      {on ? '♫' : '♪'}
+    </button>
+  )
+}
+
 export default function App() {
   const [screen,       setScreen]       = useState('menu')
   const [mode,         setMode]         = useState(null)
@@ -539,6 +646,12 @@ export default function App() {
   const [synthesis,    setSynthesis]    = useState(null)
   const [copyDone,     setCopyDone]     = useState(false)
   const [apiKey,       setApiKey]       = useState(() => localStorage.getItem('divinatory_api_key') || '')
+  const [musicOn,      setMusicOn]      = useState(false)
+
+  function toggleMusic() {
+    if (musicOn) { stopAmbient(); setMusicOn(false) }
+    else         { startAmbient(); setMusicOn(true)  }
+  }
 
   function saveApiKey(v) { setApiKey(v); localStorage.setItem('divinatory_api_key', v) }
 
@@ -555,6 +668,7 @@ export default function App() {
 
   function handleDraw() {
     if (!question.trim()) return
+    playShuffle()
     setSpread(drawSpread(spreadType))
     setSynthesis(null)
     setCopyDone(false)
@@ -682,6 +796,7 @@ export default function App() {
             <span style={{ color: C.muted, fontSize: '0.82rem' }}>Consulter →</span>
           </div>
         </div>
+        <MusicBtn on={musicOn} toggle={toggleMusic} />
       </div>
     )
   }
@@ -698,6 +813,7 @@ export default function App() {
 
     function handleJourCardClick(i, item) {
       if (!jourRevealed.has(i)) {
+        playReveal()
         setJourRevealed(prev => new Set([...prev, i]))
       } else {
         setModal({ card: item.carte, posLabel: item.label })
@@ -729,7 +845,7 @@ export default function App() {
 
         {/* Bouton Mélanger — disponible avant la première révélation */}
         {jourRevealed.size === 0 && (
-          <button onClick={() => handleTirageDuJour(true)}
+          <button onClick={() => { playShuffle(); handleTirageDuJour(true) }}
             style={{ ...s.btn, marginBottom: '1.4rem', border: `1px solid ${C.purple}`, color: C.purple, fontSize: '0.82rem' }}>
             ✦ Mélanger les cartes
           </button>
@@ -814,6 +930,7 @@ export default function App() {
           title="Remplace le tirage sauvegardé pour aujourd'hui">
           ↺ Nouveau tirage du jour
         </button>
+        <MusicBtn on={musicOn} toggle={toggleMusic} />
       </div>
     )
   }
@@ -878,6 +995,7 @@ export default function App() {
             </button>
           </div>
         </div>
+        <MusicBtn on={musicOn} toggle={toggleMusic} />
       </div>
     )
   }
@@ -932,6 +1050,7 @@ export default function App() {
             Révéler le tirage
           </button>
         </div>
+        <MusicBtn on={musicOn} toggle={toggleMusic} />
       </div>
     )
   }
@@ -1082,6 +1201,8 @@ export default function App() {
       <div style={{ textAlign: 'center', marginTop: '2.5rem', paddingBottom: '1.5rem' }}>
         <button onClick={handleReset} style={{ ...s.btn, padding: '0.55rem 1.6rem' }}>↩ Nouvelle consultation</button>
       </div>
+
+      <MusicBtn on={musicOn} toggle={toggleMusic} />
     </div>
   )
 }
