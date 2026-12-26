@@ -4,6 +4,7 @@ import { batons, coupes } from './data/minorArcana_batons_coupes'
 import { epees, deniers } from './data/minorArcana_epees_deniers'
 import { oracleBelline } from './data/oracleBelline'
 import { lenormand } from './data/lenormand'
+import { oracleGe } from './data/oracleGe'
 
 const BASE = import.meta.env.BASE_URL
 
@@ -30,6 +31,7 @@ const JEUX = {
   tarot:     { cartes: ALL_TAROT.map(c => ({ n: c.id, ...c })) },
   belline:   { cartes: oracleBelline.map(c => ({ n: c.numero, ...c })) },
   lenormand: { cartes: lenormand.map(c => ({ n: c.numero, ...c })) },
+  ge:        { cartes: oracleGe.map(c => ({ n: c.numero, ...c })) },
 }
 
 // ── Tirages croisés (config partagée) ────────────────────────────────────────
@@ -40,7 +42,7 @@ const TIRAGES_CROISES = [
     nom: 'Tirage du Jour',
     positions: [
       { jeu: 'tarot',     label: "L'Énergie du Jour"  },
-      { jeu: 'belline',   label: "Ce qui Influence"   },
+      { jeu: 'ge',        label: "Le Message du Jour" },
       { jeu: 'lenormand', label: "Le Concret du Jour" },
     ],
   },
@@ -631,7 +633,7 @@ export default function App() {
     const jLabel = new Date(jourData.date + 'T12:00:00').toLocaleDateString('fr-FR', {
       weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
     })
-    const deckLabel = { tarot: 'Tarot', belline: 'Oracle de Belline', lenormand: 'Lenormand' }
+    const deckLabel = { tarot: 'Tarot', belline: 'Oracle de Belline', lenormand: 'Lenormand', ge: 'Oracle Gé' }
 
     return (
       <div style={{ ...s.app, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: '2rem' }}>
