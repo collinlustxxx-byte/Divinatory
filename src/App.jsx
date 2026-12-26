@@ -7,6 +7,7 @@ import { lenormand } from './data/lenormand'
 import { oracleGe } from './data/oracleGe'
 
 const BASE = import.meta.env.BASE_URL
+const CARD_BACK = BASE + 'card-back.svg'
 
 // ── Système sonore (Web Audio API) ───────────────────────────────────────────
 
@@ -35,23 +36,6 @@ function playShuffle() {
   } catch (e) {}
 }
 
-// Son de révélation (cloche douce)
-function playReveal() {
-  try {
-    const ctx = audioCtx()
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    osc.connect(gain); gain.connect(ctx.destination)
-    osc.type = 'sine'
-    osc.frequency.setValueAtTime(528, ctx.currentTime)
-    osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.8)
-    gain.gain.setValueAtTime(0, ctx.currentTime)
-    gain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.08)
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.4)
-    osc.start(); osc.stop(ctx.currentTime + 1.4)
-  } catch (e) {}
-}
-
 // Musique ambiante (bol tibétain / vibration)
 let _ambNodes = []
 let _ambGain  = null
@@ -63,23 +47,54 @@ function startAmbient() {
     const ctx = audioCtx()
     _ambGain = ctx.createGain()
     _ambGain.gain.setValueAtTime(0, ctx.currentTime)
-    _ambGain.gain.linearRampToValueAtTime(0.07, ctx.currentTime + 3)
+    _ambGain.gain.linearRampToValueAtTime(0.08, ctx.currentTime + 4)
     _ambGain.connect(ctx.destination)
 
-    [[110, 0.4], [220, 0.18], [330, 0.09], [440, 0.05], [165, 0.12]].forEach(([freq, vol], i) => {
-      const osc  = ctx.createOscillator()
-      const g    = ctx.createGain()
-      const lfo  = ctx.createOscillator()
-      const lfoG = ctx.createGain()
-      osc.type = 'sine'; osc.frequency.value = freq
-      lfo.frequency.value = 0.15 + i * 0.07
-      lfoG.gain.value = freq * 0.003
-      lfo.connect(lfoG); lfoG.connect(osc.frequency)
-      g.gain.value = vol
-      osc.connect(g); g.connect(_ambGain)
-      osc.start(); lfo.start()
-      _ambNodes.push(osc, lfo)
-    })
+    // Fondamentale 528 Hz (fréquence de guérison / bol tibétain)
+    const osc1 = ctx.createOscillator()
+    const g1   = ctx.createGain()
+    osc1.type = 'sine'; osc1.frequency.value = 528
+    g1.gain.value = 0.55
+    osc1.connect(g1); g1.connect(_ambGain)
+
+    // LFO d'amplitude — crée la respiration/oscillation caractéristique du bol
+    const ampLfo     = ctx.createOscillator()
+    const ampLfoGain = ctx.createGain()
+    ampLfo.type = 'sine'; ampLfo.frequency.value = 0.12
+    ampLfoGain.gain.value = 0.3
+    ampLfo.connect(ampLfoGain); ampLfoGain.connect(g1.gain)
+    ampLfo.start()
+    _ambNodes.push(ampLfo)
+
+    // Très léger vibrato de fréquence (signature du bol)
+    const pitchLfo     = ctx.createOscillator()
+    const pitchLfoGain = ctx.createGain()
+    pitchLfo.type = 'sine'; pitchLfo.frequency.value = 0.07
+    pitchLfoGain.gain.value = 1.8
+    pitchLfo.connect(pitchLfoGain); pitchLfoGain.connect(osc1.frequency)
+    pitchLfo.start()
+    _ambNodes.push(pitchLfo)
+
+    // Sous-octave 264 Hz — profondeur et gravité
+    const osc2 = ctx.createOscillator()
+    const g2   = ctx.createGain()
+    osc2.type = 'sine'; osc2.frequency.value = 264
+    g2.gain.value = 0.18
+    osc2.connect(g2); g2.connect(_ambGain)
+    osc2.start()
+    _ambNodes.push(osc2)
+
+    // Harmonique 5e (792 Hz) — éclat délicat
+    const osc3 = ctx.createOscillator()
+    const g3   = ctx.createGain()
+    osc3.type = 'sine'; osc3.frequency.value = 792
+    g3.gain.value = 0.055
+    osc3.connect(g3); g3.connect(_ambGain)
+    osc3.start()
+    _ambNodes.push(osc3)
+
+    osc1.start()
+    _ambNodes.push(osc1)
     _ambOn = true
   } catch (e) {}
 }
@@ -130,10 +145,10 @@ const TIRAGES_CROISES = [
     id: 'journee-24h',
     nom: 'Tirage du Jour',
     positions: [
-      { jeu: 'tarot',   label: "L'Énergie Principale" },
-      { jeu: 'tarot',   label: "Le Défi du Jour"       },
-      { jeu: 'belline', label: "Ce qui Influence"       },
-      { jeu: 'ge',      label: "Le Message du Jour"     },
+      { jeu: 'tarot',   label: "Le Climat du Jour"      },
+      { jeu: 'tarot',   label: "La Tension"              },
+      { jeu: 'ge',      label: "L'Ancrage Concret"       },
+      { jeu: 'belline', label: "L'Attitude à Prendre"    },
     ],
   },
 ]
@@ -210,11 +225,15 @@ function buildJourCopyText(jourData) {
     '▸ INSTRUCTIONS POUR L\'IA :',
     SEP,
     'Tu es un expert en divinologie. Voici les 4 cartes de mon Tirage du Jour,',
-    'combinant Tarot, Oracle de Belline et Oracle Gé.',
-    'À partir de ces cartes, donne-moi une introduction bienveillante et perspicace à ma journée.',
-    'Croise les messages des 3 jeux pour dégager les thèmes principaux :',
-    "l'énergie à mobiliser, les défis à anticiper, les influences en jeu et le message spirituel du moment.",
-    'Conclus avec 2-3 phrases de synthèse décrivant ce à quoi je peux m\'attendre pour cette journée.',
+    'combinant Tarot, Oracle Gé et Oracle de Belline.',
+    '',
+    'Méthode de lecture :',
+    '• Les 2 cartes de Tarot (positions 1 et 2) donnent le fond : le climat énergétique et la tension principale.',
+    '• L\'Oracle Gé (position 3) ancre dans le concret : argent, papiers, retard, rencontre, démarche...',
+    '• La Belline (position 4) tranche sur l\'attitude à prendre : comment agir, se positionner, se protéger.',
+    '',
+    'Donne-moi une introduction bienveillante et perspicace à ma journée en croisant ces 3 niveaux.',
+    'Conclus avec 2-3 phrases de synthèse décrivant ce à quoi je peux m\'attendre concrètement aujourd\'hui.',
     '',
     SEP,
     '▸ DÉTAIL DES CARTES',
@@ -501,7 +520,24 @@ function CardModal({ card, posLabel, posDesc, drawOrder, rev, onClose }) {
 
 // ── CardTile ──────────────────────────────────────────────────────────────────
 
-function CardTile({ card, rev = false, posLabel, orderNum, belline, bellineRole, onClickCard, onClickBelline }) {
+function CardTile({ card, rev = false, posLabel, orderNum, belline, bellineRole, faceDown = false, onReveal, onClickCard, onClickBelline }) {
+  if (faceDown) {
+    return (
+      <div onClick={onReveal} style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: '8px', overflow: 'hidden', cursor: 'pointer' }}>
+        {posLabel && (
+          <div style={{ fontSize: '0.55rem', color: C.muted, textAlign: 'center', padding: '0.18rem 0.2rem 0', letterSpacing: '0.03em', lineHeight: 1.2 }}>
+            {orderNum && <span style={{ color: C.dim }}>#{orderNum} · </span>}{posLabel}
+          </div>
+        )}
+        <img src={CARD_BACK} alt="Carte face cachée"
+          style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', display: 'block' }} />
+        <div style={{ fontSize: '0.5rem', color: C.dim, textAlign: 'center', padding: '0.14rem 0.1rem 0.18rem', letterSpacing: '0.06em' }}>
+          Cliquer pour révéler
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: '8px', overflow: 'hidden' }}>
       {posLabel && (
@@ -536,7 +572,7 @@ function CardTile({ card, rev = false, posLabel, orderNum, belline, bellineRole,
 
 // ── SpreadView ────────────────────────────────────────────────────────────────
 
-function SpreadView({ spread, onCardClick }) {
+function SpreadView({ spread, revealedCards, onRevealCard, onCardClick }) {
   if (spread.type === 'A') {
     const grid = Array.from({ length: 3 }, () => Array(3).fill(null))
     spread.tarot.forEach((t, i) => {
@@ -549,13 +585,16 @@ function SpreadView({ spread, onCardClick }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem', maxWidth: '560px', margin: '0 auto' }}>
           {grid.flat().map((cell, i) => {
             if (!cell) return <div key={i} />
+            const key   = 't' + cell.idx
             const bel   = cell.bi !== null ? spread.belline[cell.bi] : null
             const bRole = cell.bi !== null ? BROLES_A[cell.bi]       : null
+            const fd    = !revealedCards.has(key)
             return (
               <CardTile key={i}
                 card={cell.card} rev={cell.rev}
                 posLabel={cell.pos} orderNum={cell.idx + 1}
-                belline={bel?.card} bellineRole={bRole}
+                belline={fd ? null : bel?.card} bellineRole={bRole}
+                faceDown={fd} onReveal={() => onRevealCard(key)}
                 onClickCard={() => onCardClick({ card: cell.card, posLabel: cell.pos, posDesc: cell.desc, drawOrder: `position ${cell.idx + 1}/9`, rev: cell.rev })}
                 onClickBelline={() => bel && onCardClick({ card: bel.card, posLabel: bRole?.label })}
               />
@@ -563,17 +602,33 @@ function SpreadView({ spread, onCardClick }) {
           })}
         </div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', marginTop: '0.8rem' }}>
-          {spread.lenormand.map((l, i) => (
-            <div key={i} onClick={() => onCardClick({ card: l.card, posLabel: l.label })}
-              style={{ background: C.panel, border: `1px solid ${C.acc}`, borderRadius: '8px', padding: '0.3rem', width: '96px', cursor: 'pointer', textAlign: 'center' }}>
-              {l.card.image && (
-                <img src={imgUrl(l.card.image)} alt={l.card.nom} loading="lazy"
-                  style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', borderRadius: '4px', display: 'block', marginBottom: '0.15rem' }} />
-              )}
-              <div style={{ fontSize: '0.5rem', color: C.purple, marginBottom: '0.05rem' }}>{l.label}</div>
-              <div style={{ fontSize: '0.6rem', color: C.gold }}>{l.card.nom}</div>
-            </div>
-          ))}
+          {spread.lenormand.map((l, i) => {
+            const lKey = 'l' + i
+            const lfd  = !revealedCards.has(lKey)
+            return (
+              <div key={i}
+                onClick={() => lfd ? onRevealCard(lKey) : onCardClick({ card: l.card, posLabel: l.label })}
+                style={{ background: C.panel, border: `1px solid ${C.acc}`, borderRadius: '8px', padding: '0.3rem', width: '96px', cursor: 'pointer', textAlign: 'center' }}>
+                {lfd ? (
+                  <>
+                    <img src={CARD_BACK} alt="Carte face cachée"
+                      style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', borderRadius: '4px', display: 'block', marginBottom: '0.15rem' }} />
+                    <div style={{ fontSize: '0.5rem', color: C.purple, marginBottom: '0.05rem' }}>{l.label}</div>
+                    <div style={{ fontSize: '0.6rem', color: C.dim }}>?</div>
+                  </>
+                ) : (
+                  <>
+                    {l.card.image && (
+                      <img src={imgUrl(l.card.image)} alt={l.card.nom} loading="lazy"
+                        style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', borderRadius: '4px', display: 'block', marginBottom: '0.15rem' }} />
+                    )}
+                    <div style={{ fontSize: '0.5rem', color: C.purple, marginBottom: '0.05rem' }}>{l.label}</div>
+                    <div style={{ fontSize: '0.6rem', color: C.gold }}>{l.card.nom}</div>
+                  </>
+                )}
+              </div>
+            )
+          })}
         </div>
       </div>
     )
@@ -584,13 +639,16 @@ function SpreadView({ spread, onCardClick }) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'center', gap: '0.7rem', flexWrap: 'wrap' }}>
         {spread.tarot.map((t, i) => {
+          const key   = 't' + i
           const bel   = t.bi !== null ? spread.belline[t.bi] : null
           const bRole = t.bi !== null ? BROLES_B[t.bi]       : null
+          const fd    = !revealedCards.has(key)
           return (
             <div key={i} style={{ width: '130px' }}>
               <CardTile card={t.card} rev={t.rev}
                 posLabel={t.pos} orderNum={i + 1}
-                belline={bel?.card} bellineRole={bRole}
+                belline={fd ? null : bel?.card} bellineRole={bRole}
+                faceDown={fd} onReveal={() => onRevealCard(key)}
                 onClickCard={() => onCardClick({ card: t.card, posLabel: t.pos, posDesc: t.desc, drawOrder: `position ${i + 1}/3`, rev: t.rev })}
                 onClickBelline={() => bel && onCardClick({ card: bel.card, posLabel: bRole?.label })}
               />
@@ -599,15 +657,33 @@ function SpreadView({ spread, onCardClick }) {
         })}
       </div>
       <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.8rem' }}>
-        <div onClick={() => onCardClick({ card: spread.lenormand[0].card, posLabel: spread.lenormand[0].label })}
-          style={{ background: C.panel, border: `1px solid ${C.acc}`, borderRadius: '8px', padding: '0.3rem', width: '96px', cursor: 'pointer', textAlign: 'center' }}>
-          {spread.lenormand[0].card.image && (
-            <img src={imgUrl(spread.lenormand[0].card.image)} alt={spread.lenormand[0].card.nom} loading="lazy"
-              style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', borderRadius: '4px', display: 'block', marginBottom: '0.15rem' }} />
-          )}
-          <div style={{ fontSize: '0.5rem', color: C.purple }}>{spread.lenormand[0].label}</div>
-          <div style={{ fontSize: '0.6rem', color: C.gold }}>{spread.lenormand[0].card.nom}</div>
-        </div>
+        {(() => {
+          const lKey = 'l0'
+          const lfd  = !revealedCards.has(lKey)
+          const l    = spread.lenormand[0]
+          return (
+            <div onClick={() => lfd ? onRevealCard(lKey) : onCardClick({ card: l.card, posLabel: l.label })}
+              style={{ background: C.panel, border: `1px solid ${C.acc}`, borderRadius: '8px', padding: '0.3rem', width: '96px', cursor: 'pointer', textAlign: 'center' }}>
+              {lfd ? (
+                <>
+                  <img src={CARD_BACK} alt="Carte face cachée"
+                    style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', borderRadius: '4px', display: 'block', marginBottom: '0.15rem' }} />
+                  <div style={{ fontSize: '0.5rem', color: C.purple }}>{l.label}</div>
+                  <div style={{ fontSize: '0.6rem', color: C.dim }}>?</div>
+                </>
+              ) : (
+                <>
+                  {l.card.image && (
+                    <img src={imgUrl(l.card.image)} alt={l.card.nom} loading="lazy"
+                      style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', borderRadius: '4px', display: 'block', marginBottom: '0.15rem' }} />
+                  )}
+                  <div style={{ fontSize: '0.5rem', color: C.purple }}>{l.label}</div>
+                  <div style={{ fontSize: '0.6rem', color: C.gold }}>{l.card.nom}</div>
+                </>
+              )}
+            </div>
+          )
+        })()}
       </div>
     </div>
   )
@@ -647,6 +723,8 @@ export default function App() {
   const [copyDone,     setCopyDone]     = useState(false)
   const [apiKey,       setApiKey]       = useState(() => localStorage.getItem('divinatory_api_key') || '')
   const [musicOn,      setMusicOn]      = useState(false)
+  const [revealedSpread, setRevealedSpread] = useState(new Set())
+  const [jourShuffling, setJourShuffling]   = useState(false)
 
   function toggleMusic() {
     if (musicOn) { stopAmbient(); setMusicOn(false) }
@@ -670,6 +748,7 @@ export default function App() {
     if (!question.trim()) return
     playShuffle()
     setSpread(drawSpread(spreadType))
+    setRevealedSpread(new Set())
     setSynthesis(null)
     setCopyDone(false)
     setScreen('spread')
@@ -681,8 +760,13 @@ export default function App() {
     setSpreadType(null)
     setQuestion('')
     setSpread(null)
+    setRevealedSpread(new Set())
     setSynthesis(null)
     setCopyDone(false)
+  }
+
+  function revealSpreadCard(key) {
+    setRevealedSpread(prev => new Set([...prev, key]))
   }
 
   function handleCopy() {
@@ -813,11 +897,21 @@ export default function App() {
 
     function handleJourCardClick(i, item) {
       if (!jourRevealed.has(i)) {
-        playReveal()
         setJourRevealed(prev => new Set([...prev, i]))
       } else {
         setModal({ card: item.carte, posLabel: item.label })
       }
+    }
+
+    function handleJourShuffle() {
+      playShuffle()
+      setJourShuffling(true)
+      setTimeout(() => {
+        setJourShuffling(false)
+        setJourData(tirageDuJour(true))
+        setJourRevealed(new Set())
+        setJourCopyDone(false)
+      }, 480)
     }
 
     return (
@@ -845,9 +939,9 @@ export default function App() {
 
         {/* Bouton Mélanger — disponible avant la première révélation */}
         {jourRevealed.size === 0 && (
-          <button onClick={() => { playShuffle(); handleTirageDuJour(true) }}
-            style={{ ...s.btn, marginBottom: '1.4rem', border: `1px solid ${C.purple}`, color: C.purple, fontSize: '0.82rem' }}>
-            ✦ Mélanger les cartes
+          <button onClick={handleJourShuffle} disabled={jourShuffling}
+            style={{ ...s.btn, marginBottom: '1.4rem', border: `1px solid ${C.purple}`, color: C.purple, fontSize: '0.82rem', opacity: jourShuffling ? 0.5 : 1 }}>
+            {jourShuffling ? '✦ Mélange…' : '✦ Mélanger les cartes'}
           </button>
         )}
 
@@ -861,11 +955,17 @@ export default function App() {
                 <div style={{ fontSize: '0.54rem', color: C.dim, textAlign: 'center', marginBottom: '0.1rem' }}>{deckLabel[item.jeu]}</div>
 
                 {/* Carte */}
-                <div onClick={() => item.carte && handleJourCardClick(i, item)}
+                <div onClick={() => item.carte && !jourShuffling && handleJourCardClick(i, item)}
                   style={{
                     background: C.panel, border: `1px solid ${revealed ? C.gold : C.border}`,
-                    borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', width: '100%',
+                    borderRadius: '8px', overflow: 'hidden', cursor: jourShuffling ? 'default' : 'pointer', width: '100%',
                     transition: 'border-color 0.3s',
+                    transform: !revealed && jourShuffling
+                      ? `rotate(${(i - 1.5) * 7}deg) translateY(${i % 2 === 0 ? '-10px' : '10px'})`
+                      : 'none',
+                    transitionProperty: 'border-color, transform',
+                    transitionDuration: jourShuffling ? `0.35s` : '0.3s',
+                    transitionDelay: jourShuffling ? `${i * 0.06}s` : '0s',
                   }}>
                   {revealed ? (
                     <>
@@ -888,18 +988,14 @@ export default function App() {
                       )}
                     </>
                   ) : (
-                    /* Face cachée */
-                    <div style={{
-                      width: '100%', aspectRatio: '2/3',
-                      background: 'linear-gradient(135deg, #1a0e30 0%, #0a0418 50%, #1a0e30 100%)',
-                      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                      gap: '0.4rem',
-                    }}>
-                      <div style={{ fontSize: '1.8rem', color: C.purple, opacity: 0.7 }}>☽</div>
-                      <div style={{ fontSize: '0.5rem', color: C.dim, letterSpacing: '0.08em', textAlign: 'center', padding: '0 0.4rem' }}>
+                    /* Face cachée — vrai dos de carte */
+                    <>
+                      <img src={CARD_BACK} alt="Carte face cachée"
+                        style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', display: 'block', borderRadius: '6px 6px 0 0' }} />
+                      <div style={{ fontSize: '0.5rem', color: C.dim, letterSpacing: '0.07em', textAlign: 'center', padding: '0.18rem 0.1rem 0.22rem' }}>
                         Cliquer pour révéler
                       </div>
-                    </div>
+                    </>
                   )}
                 </div>
               </div>
@@ -1092,16 +1188,28 @@ export default function App() {
 
       {/* Légende */}
       <div style={{ display: 'flex', gap: '0.8rem', flexWrap: 'wrap', marginBottom: '0.8rem', fontSize: '0.65rem', color: C.dim }}>
-        <span>Tarot — <span style={{ color: C.muted }}>clic pour signification</span></span>
-        <span>Belline — <span style={{ color: C.gold }}>sous la carte associée</span></span>
+        <span>Tarot — <span style={{ color: C.muted }}>clic pour révéler, reclic pour détails</span></span>
         <span>Lenormand — <span style={{ color: C.purple }}>rangée du bas</span></span>
         <span>↓ = renversée</span>
       </div>
 
-      {spread && <SpreadView spread={spread} onCardClick={setModal} />}
+      {spread && (() => {
+        const total = spread.tarot.length + spread.lenormand.length
+        const allRevealed = revealedSpread.size >= total
+        return (
+          <>
+            <SpreadView spread={spread} revealedCards={revealedSpread} onRevealCard={revealSpreadCard} onCardClick={setModal} />
+            {!allRevealed && (
+              <div style={{ textAlign: 'center', color: C.dim, fontSize: '0.68rem', margin: '0.9rem 0 0.3rem' }}>
+                {revealedSpread.size} / {total} cartes révélées — cliquez sur les dos de cartes pour les découvrir
+              </div>
+            )}
+          </>
+        )
+      })()}
 
       {/* ── Mode Hors-Ligne ─────────────────────────────────────────────── */}
-      {mode === 'offline' && spread && (
+      {mode === 'offline' && spread && revealedSpread.size >= spread.tarot.length + spread.lenormand.length && (
         <div style={{ maxWidth: '700px', margin: '1.8rem auto 0' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
             <div>
@@ -1126,7 +1234,7 @@ export default function App() {
       )}
 
       {/* ── Mode IA ─────────────────────────────────────────────────────── */}
-      {mode === 'ai' && spread && (
+      {mode === 'ai' && spread && revealedSpread.size >= spread.tarot.length + spread.lenormand.length && (
         <div style={{ maxWidth: '700px', margin: '1.8rem auto 0' }}>
           <div style={{ color: C.purple, fontSize: '0.75rem', letterSpacing: '0.08em', textAlign: 'center', marginBottom: '0.8rem' }}>— LECTURE IA —</div>
 
