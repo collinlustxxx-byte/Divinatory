@@ -22,6 +22,65 @@ function shuffle(arr) {
   return a
 }
 
+// ── Registre global des jeux (n = clé de stockage localStorage) ──────────────
+
+const ALL_TAROT = [...majorArcana, ...batons, ...coupes, ...epees, ...deniers]
+
+const JEUX = {
+  tarot:     { cartes: ALL_TAROT.map(c => ({ n: c.id, ...c })) },
+  belline:   { cartes: oracleBelline.map(c => ({ n: c.numero, ...c })) },
+  lenormand: { cartes: lenormand.map(c => ({ n: c.numero, ...c })) },
+}
+
+// ── Tirages croisés (config partagée) ────────────────────────────────────────
+
+const TIRAGES_CROISES = [
+  {
+    id: 'journee-24h',
+    nom: 'Tirage du Jour',
+    positions: [
+      { jeu: 'tarot',     label: "L'Énergie du Jour"  },
+      { jeu: 'belline',   label: "Ce qui Influence"   },
+      { jeu: 'lenormand', label: "Le Concret du Jour" },
+    ],
+  },
+]
+
+/* --- Tirage du jour persistant (reset à minuit) ----------------------------- */
+const CLE_24H   = 'divinatory_tirage24h'
+const jourLocal = () => new Date().toLocaleDateString('sv-SE') // "2026-12-26"
+
+function tirageDuJour(forcer = false) {
+  const spec = TIRAGES_CROISES.find(t => t.id === 'journee-24h')
+
+  let sauve = null
+  try { sauve = JSON.parse(localStorage.getItem(CLE_24H)) } catch (e) {}
+
+  // On ne stocke QUE les numéros — les objets complets (base64) feraient exploser localStorage
+  if (forcer || !sauve || sauve.date !== jourLocal()) {
+    const paquets = {}
+    sauve = {
+      date: jourLocal(),
+      pioche: spec.positions.map(p => {
+        paquets[p.jeu] = paquets[p.jeu] || shuffle(JEUX[p.jeu].cartes)
+        return { jeu: p.jeu, n: paquets[p.jeu].pop().n }
+      }),
+    }
+    localStorage.setItem(CLE_24H, JSON.stringify(sauve))
+  }
+
+  // Réhydratation : on retrouve les objets-cartes complets
+  return {
+    date:   sauve.date,
+    nom:    spec.nom,
+    cartes: sauve.pioche.map((x, i) => ({
+      label: spec.positions[i].label,
+      jeu:   x.jeu,
+      carte: JEUX[x.jeu].cartes.find(c => c.n === x.n),
+    })),
+  }
+}
+
 // ── Tirage Type A (Développé) — 9 Tarot + 4 Belline + 3 Lenormand ────────────
 
 const TPOS_A = [
@@ -62,8 +121,7 @@ const BROLES_B = [
 // ── Draw ──────────────────────────────────────────────────────────────────────
 
 function drawSpread(type) {
-  const allTarot = [...majorArcana, ...batons, ...coupes, ...epees, ...deniers]
-  const st = shuffle(allTarot)
+  const st = shuffle(ALL_TAROT)
   const sb = shuffle(oracleBelline)
   const sl = shuffle(lenormand)
   if (type === 'A') {
@@ -411,9 +469,10 @@ function SpreadView({ spread, onCardClick }) {
 // ── App ───────────────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [screen,     setScreen]     = useState('menu')       // 'menu' | 'spread-type' | 'question' | 'spread'
+  const [screen,     setScreen]     = useState('menu')       // 'menu' | 'tirage-du-jour' | 'spread-type' | 'question' | 'spread'
   const [mode,       setMode]       = useState(null)         // 'offline' | 'ai'
   const [spreadType, setSpreadType] = useState(null)         // 'A' | 'B'
+  const [jourData,   setJourData]   = useState(null)
   const [question,   setQuestion]   = useState('')
   const [spread,     setSpread]     = useState(null)
   const [modal,      setModal]      = useState(null)         // { card, posLabel, posDesc, drawOrder, rev }
@@ -422,6 +481,11 @@ export default function App() {
   const [apiKey,     setApiKey]     = useState(() => localStorage.getItem('divinatory_api_key') || '')
 
   function saveApiKey(v) { setApiKey(v); localStorage.setItem('divinatory_api_key', v) }
+
+  function handleTirageDuJour(forcer = false) {
+    setJourData(tirageDuJour(forcer))
+    setScreen('tirage-du-jour')
+  }
 
   function handleChooseMode(m) { setMode(m); setScreen('spread-type') }
 
@@ -540,6 +604,77 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* Tirage du Jour — bannière compacte */}
+        <div style={{ maxWidth: '680px', width: '100%', marginTop: '1rem' }}>
+          <div onClick={() => handleTirageDuJour(false)}
+            style={{ ...s.panel, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', cursor: 'pointer', borderColor: '#3a2060', transition: 'border-color 0.15s' }}
+            onMouseEnter={e => e.currentTarget.style.borderColor = C.gold}
+            onMouseLeave={e => e.currentTarget.style.borderColor = '#3a2060'}>
+            <div>
+              <div style={{ color: C.gold, fontSize: '0.95rem', letterSpacing: '0.05em' }}>☽ Tirage du Jour</div>
+              <div style={{ color: C.dim, fontSize: '0.72rem', marginTop: '0.15rem' }}>
+                3 cartes · 1 Tarot · 1 Belline · 1 Lenormand · Reset à minuit
+              </div>
+            </div>
+            <span style={{ color: C.muted, fontSize: '0.82rem' }}>Consulter →</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Écran Tirage du Jour
+  // ─────────────────────────────────────────────────────────────────────────────
+  if (screen === 'tirage-du-jour' && jourData) {
+    const jLabel = new Date(jourData.date + 'T12:00:00').toLocaleDateString('fr-FR', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+    })
+    const deckLabel = { tarot: 'Tarot', belline: 'Oracle de Belline', lenormand: 'Lenormand' }
+
+    return (
+      <div style={{ ...s.app, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: '2rem' }}>
+        <CardModal
+          card={modal?.card} posLabel={modal?.posLabel} posDesc={modal?.posDesc}
+          drawOrder={modal?.drawOrder} rev={modal?.rev}
+          onClose={() => setModal(null)}
+        />
+
+        <button onClick={handleReset}
+          style={{ background: 'none', border: 'none', color: C.purple, cursor: 'pointer', fontSize: '0.82rem', marginBottom: '1.8rem', padding: 0, alignSelf: 'flex-start' }}>
+          ← Retour au menu
+        </button>
+
+        <div style={{ color: C.gold, fontSize: '1.4rem', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>☽ Tirage du Jour</div>
+        <div style={{ color: C.muted, fontSize: '0.78rem', marginBottom: '2rem', textTransform: 'capitalize' }}>{jLabel}</div>
+
+        <div style={{ display: 'flex', gap: '1.2rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+          {jourData.cartes.map((item, i) => (
+            <div key={i} style={{ width: '130px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem' }}>
+              <div style={{ fontSize: '0.62rem', color: C.gold, textAlign: 'center', letterSpacing: '0.03em' }}>{item.label}</div>
+              <div style={{ fontSize: '0.54rem', color: C.dim, textAlign: 'center' }}>{deckLabel[item.jeu]}</div>
+              {item.carte && (
+                <div onClick={() => setModal({ card: item.carte, posLabel: item.label })}
+                  style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', width: '100%' }}>
+                  {item.carte.image && (
+                    <img src={imgUrl(item.carte.image)} alt={item.carte.nom} loading="lazy"
+                      style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', display: 'block' }} />
+                  )}
+                  <div style={{ fontSize: '0.62rem', color: C.text, textAlign: 'center', padding: '0.25rem 0.1rem', lineHeight: 1.2 }}>
+                    {item.carte.nom}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <button onClick={() => handleTirageDuJour(true)}
+          style={{ ...s.btn, marginTop: '2.5rem', fontSize: '0.75rem', opacity: 0.55 }}
+          title="Remplace le tirage sauvegardé pour aujourd'hui">
+          ↺ Retirer (remplace le tirage du jour)
+        </button>
       </div>
     )
   }
