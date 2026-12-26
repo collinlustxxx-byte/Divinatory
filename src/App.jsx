@@ -41,9 +41,10 @@ const TIRAGES_CROISES = [
     id: 'journee-24h',
     nom: 'Tirage du Jour',
     positions: [
-      { jeu: 'tarot',     label: "L'Énergie du Jour"  },
-      { jeu: 'ge',        label: "Le Message du Jour" },
-      { jeu: 'lenormand', label: "Le Concret du Jour" },
+      { jeu: 'tarot',   label: "L'Énergie Principale" },
+      { jeu: 'tarot',   label: "Le Défi du Jour"       },
+      { jeu: 'belline', label: "Ce qui Influence"       },
+      { jeu: 'ge',      label: "Le Message du Jour"     },
     ],
   },
 ]
@@ -81,6 +82,61 @@ function tirageDuJour(forcer = false) {
       carte: JEUX[x.jeu].cartes.find(c => c.n === x.n),
     })),
   }
+}
+
+// ── Texte copier pour le Tirage du Jour ──────────────────────────────────────
+
+function buildJourCopyText(jourData) {
+  const SEP  = '━'.repeat(52)
+  const SEP2 = '─'.repeat(52)
+  const deckLabel = { tarot: 'Tarot', belline: 'Oracle de Belline', lenormand: 'Lenormand', ge: 'Oracle Gé' }
+  const jLabel = new Date(jourData.date + 'T12:00:00').toLocaleDateString('fr-FR', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  })
+
+  const cartesTxt = jourData.cartes.map((item, i) => {
+    const c = item.carte
+    if (!c) return ''
+    const mots = (c.motsClésEndroit ?? c.motsClés ?? []).join(', ')
+    const sig  = c.significationEndroit ?? c.signification ?? ''
+    return [
+      SEP2,
+      `CARTE ${i + 1} — ${item.label}`,
+      `Jeu : ${deckLabel[item.jeu]}`,
+      SEP2,
+      `Carte : ${c.nom}${c.numero ? ' (' + c.numero + ')' : ''}`,
+      mots ? `Mots-clés : ${mots}` : '',
+      '',
+      'Signification :',
+      sig || '—',
+    ].filter(Boolean).join('\n')
+  }).join('\n\n')
+
+  return [
+    SEP,
+    'TIRAGE DU JOUR — ' + jLabel.toUpperCase(),
+    '2 Tarot · 1 Oracle de Belline · 1 Oracle Gé',
+    SEP,
+    '',
+    '▸ INSTRUCTIONS POUR L\'IA :',
+    SEP,
+    'Tu es un expert en divinologie. Voici les 4 cartes de mon Tirage du Jour,',
+    'combinant Tarot, Oracle de Belline et Oracle Gé.',
+    'À partir de ces cartes, donne-moi une introduction bienveillante et perspicace à ma journée.',
+    'Croise les messages des 3 jeux pour dégager les thèmes principaux :',
+    "l'énergie à mobiliser, les défis à anticiper, les influences en jeu et le message spirituel du moment.",
+    'Conclus avec 2-3 phrases de synthèse décrivant ce à quoi je peux m\'attendre pour cette journée.',
+    '',
+    SEP,
+    '▸ DÉTAIL DES CARTES',
+    SEP,
+    '',
+    cartesTxt,
+    '',
+    SEP,
+    '▸ FIN DU TIRAGE DU JOUR — Copier ce texte et coller dans Claude.ai ou toute autre IA',
+    SEP,
+  ].join('\n')
 }
 
 // ── Tirage Type A (Développé) — 9 Tarot + 4 Belline + 3 Lenormand ────────────
@@ -471,21 +527,25 @@ function SpreadView({ spread, onCardClick }) {
 // ── App ───────────────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [screen,     setScreen]     = useState('menu')       // 'menu' | 'tirage-du-jour' | 'spread-type' | 'question' | 'spread'
-  const [mode,       setMode]       = useState(null)         // 'offline' | 'ai'
-  const [spreadType, setSpreadType] = useState(null)         // 'A' | 'B'
-  const [jourData,   setJourData]   = useState(null)
-  const [question,   setQuestion]   = useState('')
-  const [spread,     setSpread]     = useState(null)
-  const [modal,      setModal]      = useState(null)         // { card, posLabel, posDesc, drawOrder, rev }
-  const [synthesis,  setSynthesis]  = useState(null)
-  const [copyDone,   setCopyDone]   = useState(false)
-  const [apiKey,     setApiKey]     = useState(() => localStorage.getItem('divinatory_api_key') || '')
+  const [screen,       setScreen]       = useState('menu')
+  const [mode,         setMode]         = useState(null)
+  const [spreadType,   setSpreadType]   = useState(null)
+  const [jourData,     setJourData]     = useState(null)
+  const [jourRevealed, setJourRevealed] = useState(new Set())
+  const [jourCopyDone, setJourCopyDone] = useState(false)
+  const [question,     setQuestion]     = useState('')
+  const [spread,       setSpread]       = useState(null)
+  const [modal,        setModal]        = useState(null)
+  const [synthesis,    setSynthesis]    = useState(null)
+  const [copyDone,     setCopyDone]     = useState(false)
+  const [apiKey,       setApiKey]       = useState(() => localStorage.getItem('divinatory_api_key') || '')
 
   function saveApiKey(v) { setApiKey(v); localStorage.setItem('divinatory_api_key', v) }
 
   function handleTirageDuJour(forcer = false) {
     setJourData(tirageDuJour(forcer))
+    setJourRevealed(new Set())
+    setJourCopyDone(false)
     setScreen('tirage-du-jour')
   }
 
@@ -616,7 +676,7 @@ export default function App() {
             <div>
               <div style={{ color: C.gold, fontSize: '0.95rem', letterSpacing: '0.05em' }}>☽ Tirage du Jour</div>
               <div style={{ color: C.dim, fontSize: '0.72rem', marginTop: '0.15rem' }}>
-                3 cartes · 1 Tarot · 1 Belline · 1 Lenormand · Reset à minuit
+                4 cartes · 2 Tarot · 1 Belline · 1 Oracle Gé · Reset à minuit
               </div>
             </div>
             <span style={{ color: C.muted, fontSize: '0.82rem' }}>Consulter →</span>
@@ -634,6 +694,15 @@ export default function App() {
       weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
     })
     const deckLabel = { tarot: 'Tarot', belline: 'Oracle de Belline', lenormand: 'Lenormand', ge: 'Oracle Gé' }
+    const allRevealed = jourRevealed.size === jourData.cartes.length
+
+    function handleJourCardClick(i, item) {
+      if (!jourRevealed.has(i)) {
+        setJourRevealed(prev => new Set([...prev, i]))
+      } else {
+        setModal({ card: item.carte, posLabel: item.label })
+      }
+    }
 
     return (
       <div style={{ ...s.app, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: '2rem' }}>
@@ -644,38 +713,106 @@ export default function App() {
         />
 
         <button onClick={handleReset}
-          style={{ background: 'none', border: 'none', color: C.purple, cursor: 'pointer', fontSize: '0.82rem', marginBottom: '1.8rem', padding: 0, alignSelf: 'flex-start' }}>
+          style={{ background: 'none', border: 'none', color: C.purple, cursor: 'pointer', fontSize: '0.82rem', marginBottom: '1.4rem', padding: 0, alignSelf: 'flex-start' }}>
           ← Retour au menu
         </button>
 
-        <div style={{ color: C.gold, fontSize: '1.4rem', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>☽ Tirage du Jour</div>
-        <div style={{ color: C.muted, fontSize: '0.78rem', marginBottom: '2rem', textTransform: 'capitalize' }}>{jLabel}</div>
-
-        <div style={{ display: 'flex', gap: '1.2rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-          {jourData.cartes.map((item, i) => (
-            <div key={i} style={{ width: '130px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem' }}>
-              <div style={{ fontSize: '0.62rem', color: C.gold, textAlign: 'center', letterSpacing: '0.03em' }}>{item.label}</div>
-              <div style={{ fontSize: '0.54rem', color: C.dim, textAlign: 'center' }}>{deckLabel[item.jeu]}</div>
-              {item.carte && (
-                <div onClick={() => setModal({ card: item.carte, posLabel: item.label })}
-                  style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', width: '100%' }}>
-                  {item.carte.image && (
-                    <img src={imgUrl(item.carte.image)} alt={item.carte.nom} loading="lazy"
-                      style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', display: 'block' }} />
-                  )}
-                  <div style={{ fontSize: '0.62rem', color: C.text, textAlign: 'center', padding: '0.25rem 0.1rem', lineHeight: 1.2 }}>
-                    {item.carte.nom}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
+        <div style={{ color: C.gold, fontSize: '1.4rem', letterSpacing: '0.08em', marginBottom: '0.2rem' }}>☽ Tirage du Jour</div>
+        <div style={{ color: C.muted, fontSize: '0.78rem', marginBottom: '0.4rem', textTransform: 'capitalize' }}>{jLabel}</div>
+        <div style={{ color: C.dim, fontSize: '0.68rem', marginBottom: '1.6rem' }}>
+          {jourRevealed.size === 0
+            ? 'Cliquez sur une carte pour la révéler — ou mélangez avant de tirer'
+            : jourRevealed.size < jourData.cartes.length
+              ? `${jourRevealed.size} / ${jourData.cartes.length} révélées — cliquez à nouveau pour plus de détails`
+              : 'Toutes révélées — cliquez pour les détails · copiez pour l\'IA'}
         </div>
 
+        {/* Bouton Mélanger — disponible avant la première révélation */}
+        {jourRevealed.size === 0 && (
+          <button onClick={() => handleTirageDuJour(true)}
+            style={{ ...s.btn, marginBottom: '1.4rem', border: `1px solid ${C.purple}`, color: C.purple, fontSize: '0.82rem' }}>
+            ✦ Mélanger les cartes
+          </button>
+        )}
+
+        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+          {jourData.cartes.map((item, i) => {
+            const revealed = jourRevealed.has(i)
+            const mots = (item.carte?.motsClésEndroit ?? item.carte?.motsClés ?? []).slice(0, 4)
+            return (
+              <div key={i} style={{ width: '140px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem' }}>
+                <div style={{ fontSize: '0.62rem', color: C.gold, textAlign: 'center', letterSpacing: '0.03em' }}>{item.label}</div>
+                <div style={{ fontSize: '0.54rem', color: C.dim, textAlign: 'center', marginBottom: '0.1rem' }}>{deckLabel[item.jeu]}</div>
+
+                {/* Carte */}
+                <div onClick={() => item.carte && handleJourCardClick(i, item)}
+                  style={{
+                    background: C.panel, border: `1px solid ${revealed ? C.gold : C.border}`,
+                    borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', width: '100%',
+                    transition: 'border-color 0.3s',
+                  }}>
+                  {revealed ? (
+                    <>
+                      {item.carte?.image
+                        ? <img src={imgUrl(item.carte.image)} alt={item.carte.nom} loading="lazy"
+                            style={{ width: '100%', aspectRatio: '2/3', objectFit: 'cover', display: 'block' }} />
+                        : <div style={{ width: '100%', aspectRatio: '2/3', background: '#1e1035', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', color: C.border }}>✦</div>
+                      }
+                      <div style={{ fontSize: '0.62rem', color: C.text, textAlign: 'center', padding: '0.2rem 0.15rem 0.1rem', lineHeight: 1.2 }}>
+                        {item.carte?.nom}
+                      </div>
+                      {mots.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.18rem', padding: '0.1rem 0.2rem 0.3rem', justifyContent: 'center' }}>
+                          {mots.map(k => (
+                            <span key={k} style={{ background: '#1a0e30', border: `1px solid #3a2060`, borderRadius: '3px', padding: '0.05rem 0.3rem', fontSize: '0.52rem', color: C.muted }}>
+                              {k}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    /* Face cachée */
+                    <div style={{
+                      width: '100%', aspectRatio: '2/3',
+                      background: 'linear-gradient(135deg, #1a0e30 0%, #0a0418 50%, #1a0e30 100%)',
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                      gap: '0.4rem',
+                    }}>
+                      <div style={{ fontSize: '1.8rem', color: C.purple, opacity: 0.7 }}>☽</div>
+                      <div style={{ fontSize: '0.5rem', color: C.dim, letterSpacing: '0.08em', textAlign: 'center', padding: '0 0.4rem' }}>
+                        Cliquer pour révéler
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        {/* Bouton copier — affiché une fois toutes les cartes révélées */}
+        {allRevealed && (
+          <div style={{ marginTop: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem', width: '100%', maxWidth: '500px' }}>
+            <button onClick={() => {
+              navigator.clipboard.writeText(buildJourCopyText(jourData)).then(() => {
+                setJourCopyDone(true)
+                setTimeout(() => setJourCopyDone(false), 2500)
+              })
+            }}
+              style={{ ...s.btnGold, width: '100%', background: jourCopyDone ? '#1a4020' : '#2a1060', borderColor: jourCopyDone ? '#4a9060' : C.gold, color: jourCopyDone ? '#8ad0a0' : C.gold }}>
+              {jourCopyDone ? '✓ Copié ! Collez dans Claude.ai ou une autre IA' : '☽ Copier le tirage pour l\'IA'}
+            </button>
+            <div style={{ color: C.dim, fontSize: '0.65rem', textAlign: 'center' }}>
+              Inclut les 4 cartes, leurs mots-clés, leurs significations et les instructions pour l'IA
+            </div>
+          </div>
+        )}
+
         <button onClick={() => handleTirageDuJour(true)}
-          style={{ ...s.btn, marginTop: '2.5rem', fontSize: '0.75rem', opacity: 0.55 }}
+          style={{ ...s.btn, marginTop: '2rem', fontSize: '0.72rem', opacity: 0.45 }}
           title="Remplace le tirage sauvegardé pour aujourd'hui">
-          ↺ Retirer (remplace le tirage du jour)
+          ↺ Nouveau tirage du jour
         </button>
       </div>
     )
